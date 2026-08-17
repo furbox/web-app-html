@@ -717,13 +717,16 @@ function closeApp(win) {
   win.classList.add('closing');
   openStack = openStack.filter((k) => k !== win.dataset.appWindow);
 
-  win.addEventListener(
-    'animationend',
-    () => {
-      win.classList.remove('visible', 'closing');
-    },
-    { once: true }
-  );
+  // Hide on animation end; with prefers-reduced-motion the animation is
+  // disabled, so fall back to a timeout to avoid a window that never closes.
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    win.classList.remove('visible', 'closing');
+  };
+  win.addEventListener('animationend', finish, { once: true });
+  setTimeout(finish, 300);
 }
 
 // --- Groups (folders of apps) ------------------------------------------------
@@ -743,7 +746,15 @@ function closeFolder() {
   const ov = folderOverlay;
   folderOverlay = null;
   ov.classList.add('closing');
-  ov.addEventListener('animationend', () => ov.remove(), { once: true });
+  // animationend may never fire under prefers-reduced-motion — timeout backup.
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    ov.remove();
+  };
+  ov.addEventListener('animationend', finish, { once: true });
+  setTimeout(finish, 250);
 }
 
 function openFolder(groupId) {

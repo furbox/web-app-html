@@ -110,6 +110,28 @@
     .ink-mode .app-icon svg { color: #0f172a; }
     .ink-mode .home-indicator { background: #0f172a; }
     .ink-mode #homeLogo { color: #0f172a; background: rgba(15, 23, 42, 0.06); }
+    /* ---------- Accessibility: quality floor ---------- */
+    /* Respect the OS "reduce motion" setting: kill all decorative animation. */
+    @media (prefers-reduced-motion: reduce) {
+      .app-window.open-anim,
+      .app-window.closing,
+      #appGrid.jiggle-mode .app-icon:not(.dragging),
+      .folder-overlay.visible,
+      .folder-overlay.closing,
+      .folder-panel,
+      .app-icon,
+      .dock-icon {
+        animation: none !important;
+        transition: none !important;
+      }
+    }
+
+    /* Visible keyboard focus for every interactive element. */
+    :focus-visible {
+      outline: 2px solid #6366f1; /* indigo-500 */
+      outline-offset: 2px;
+      border-radius: 0.75rem;
+    }
   </style>
 </head>
 <body class="min-h-screen bg-slate-950 font-sans">
