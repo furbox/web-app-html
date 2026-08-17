@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nova — Launcher</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <style>
+    * { -webkit-tap-highlight-color: transparent; }
+
+    /* ---------- App windows (always full-screen, like a native app) ---------- */
+    .app-window {
+      display: none;
+      position: fixed; inset: 0; z-index: 50;
+      flex-direction: column;
+      background: #fff;
+    }
+    .app-window.visible { display: flex; }
+    .app-window.open-anim { animation: app-open 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
+    .app-window.closing { animation: app-close 0.24s ease-in forwards; }
+
+    @keyframes app-open {
+      from { opacity: 0; transform: scale(0.72) translateY(48px); border-radius: 2.5rem; }
+      to   { opacity: 1; transform: scale(1) translateY(0); border-radius: 0; }
+    }
+    @keyframes app-close {
+      from { opacity: 1; transform: scale(1) translateY(0); }
+      to   { opacity: 0; transform: scale(0.72) translateY(48px); border-radius: 2.5rem; }
+    }
+
+    /* ---------- Launcher icons ---------- */
+    .app-icon {
+      transition: transform 0.15s ease, filter 0.15s ease;
+      cursor: pointer;
+      user-select: none;
+      -webkit-touch-callout: none;
+      background: none;
+      border: none;
+      padding: 0;
+    }
+    .app-icon:hover { filter: brightness(1.08); }
+    .app-icon:active { transform: scale(0.88); }
+
+    /* Drag-and-drop reorder state */
+    .app-icon.dragging {
+      position: absolute;
+      z-index: 60;
+      transform: scale(1.12);
+      filter: brightness(1.05);
+      touch-action: none;
+      transition: none;
+    }
+
+    /* Edit mode: icons jiggle (iOS-style) */
+    #appGrid.jiggle-mode .app-icon:not(.dragging) {
+      animation: jiggle 0.3s ease-in-out infinite;
+    }
+    @keyframes jiggle {
+      0%, 100% { transform: rotate(0); }
+      25%      { transform: rotate(-2.5deg); }
+      75%      { transform: rotate(2.5deg); }
+    }
+
+    .dock-icon {
+      transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.18s ease;
+      cursor: pointer;
+      background: none;
+      border: none;
+      padding: 0;
+    }
+    .dock-icon:hover { transform: translateY(-8px) scale(1.08); filter: brightness(1.1); }
+    .dock-icon:active { transform: scale(0.92); }
+
+    /* ---------- Folder popup (iOS-style group) ---------- */
+    .folder-overlay {
+      display: none;
+      position: fixed; inset: 0; z-index: 45;
+      align-items: center; justify-content: center;
+      background: rgba(0, 0, 0, 0.35);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+    }
+    .folder-overlay.visible { display: flex; animation: folder-fade 0.2s ease; }
+    .folder-overlay.closing { animation: folder-fade-out 0.18s ease forwards; }
+
+    .folder-panel {
+      width: min(86vw, 340px);
+      border-radius: 2.2rem;
+      padding: 1.15rem 1rem 1.25rem;
+      background: rgba(255, 255, 255, 0.94);
+      box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.25);
+      animation: folder-pop 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes folder-fade { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes folder-fade-out { from { opacity: 1; } to { opacity: 0; } }
+    @keyframes folder-pop {
+      from { transform: scale(0.82); opacity: 0; }
+      to   { transform: scale(1); opacity: 1; }
+    }
+
+    /* ---------- Misc ---------- */
+    .app-scroll::-webkit-scrollbar { width: 4px; }
+    .app-scroll::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.4); border-radius: 999px; }
+
+    /* E-ink / paper high-contrast mode: dark text + icons on light background */
+    .ink-mode .home-text { color: #0f172a; }
+    .ink-mode .home-text-muted { color: #475569; }
+    .ink-mode .app-icon span { color: #0f172a; }
+    .ink-mode .app-icon svg { color: #0f172a; }
+    .ink-mode .home-indicator { background: #0f172a; }
+    .ink-mode #homeLogo { color: #0f172a; background: rgba(15, 23, 42, 0.06); }
+  </style>
+</head>
+<body class="min-h-screen bg-slate-950 font-sans">
+
+  <!-- ===================== MOBILE HOME (real phone, full-screen) ===================== -->
+  <div id="homeScreen" class="fixed inset-0 z-10 md:hidden flex flex-col">
+    <!-- Status bar -->
+    <div class="pt-6 px-7 text-white text-sm font-semibold">
+      <span id="statusTime" class="home-text">9:41</span>
+    </div>
+
+    <!-- Brand logo (top, centered) -->
+    <div class="mt-10 flex justify-center">
+      <div id="homeLogo" class="w-16 h-16 rounded-[22px] bg-white/15 backdrop-blur flex items-center justify-center text-white shadow-lg shadow-black/20"></div>
+    </div>
+
+    <!-- Date -->
+    <div class="mt-5 px-7">
+      <p id="homeDate" class="home-text home-text-muted text-sm"></p>
+      <h1 id="homeGreeting" class="home-text text-3xl font-bold tracking-tight"></h1>
+      <p id="homeTagline" class="home-text home-text-muted mt-1 text-sm"></p>
+    </div>
+
+    <!-- App grid (icons injected by app.js from APP_CONFIG) -->
+    <div id="appGrid" class="relative mt-10 px-6 grid grid-cols-4 gap-x-3 gap-y-7"></div>
+
+    <!-- Home indicator -->
+    <div class="home-indicator mt-auto mb-3 self-center w-32 h-1.5 rounded-full bg-white/80"></div>
+  </div>
+
+  <!-- ===================== DESKTOP WEB (PC) ===================== -->
+  <div id="desktopShell" class="hidden md:block fixed inset-0 z-10">
+    <!-- Wallpaper decorations -->
+    <div class="absolute inset-0 overflow-hidden pointer-events-none">
+      <div class="absolute -top-24 -left-24 w-96 h-96 rounded-full bg-indigo-600/30 blur-3xl"></div>
+      <div class="absolute bottom-0 right-0 w-[520px] h-[520px] rounded-full bg-fuchsia-600/20 blur-3xl"></div>
+      <div class="absolute top-1/3 left-1/2 w-72 h-72 rounded-full bg-sky-500/20 blur-3xl"></div>
+    </div>
+
+    <!-- Menu bar -->
+    <div class="relative flex items-center justify-between px-5 py-3 bg-white/5 backdrop-blur border-b border-white/10 text-white text-sm">
+      <div class="absolute left-1/2 -translate-x-1/2 flex items-center gap-2">
+        <span id="menuLogo" class="w-7 h-7 flex items-center justify-center text-white"></span>
+        <span id="brandName" class="font-semibold tracking-wide">Nova</span>
+      </div>
+      <span id="desktopClock" class="ml-auto text-white/80"></span>
+    </div>
+
+    <!-- Dock (icons injected by app.js from APP_CONFIG) -->
+    <div id="dock" class="absolute bottom-5 left-1/2 -translate-x-1/2 flex items-end gap-3.5 bg-white/10 backdrop-blur-xl rounded-2xl px-5 py-3.5 shadow-2xl border border-white/10"></div>
+  </div>
+
+  <!-- ===================== APP CONTENT TEMPLATES ===================== -->
+  <!-- Each app window body lives in a <template id="content-<key>">.
+       The APPS catalog in app.js maps keys to these templates. -->
+
+  <!-- Información -->
+  <template id="content-about">
+    <section class="bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-700 px-6 pt-12 pb-10 text-white">
+      <div class="w-14 h-14 rounded-2xl bg-white/15 backdrop-blur flex items-center justify-center mb-5">
+        <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
+        </svg>
+      </div>
+      <h2 class="text-3xl font-bold tracking-tight">Quiénes somos</h2>
+      <p class="mt-3 text-sm text-blue-100 leading-relaxed max-w-[280px]">
+        Empresa dedicada a ofrecer soluciones simples y accesibles para personas y negocios.
+      </p>
+    </section>
+
+    <section class="px-6 -mt-6">
+      <div class="bg-white rounded-2xl shadow-lg shadow-slate-200/80 p-4 grid grid-cols-3 divide-x divide-slate-100">
+        <div class="text-center"><p class="text-2xl font-bold text-slate-900">10+</p><p class="text-[11px] text-slate-500">Años</p></div>
+        <div class="text-center"><p class="text-2xl font-bold text-slate-900">500</p><p class="text-[11px] text-slate-500">Clientes</p></div>
+        <div class="text-center"><p class="text-2xl font-bold text-slate-900">4.9</p><p class="text-[11px] text-slate-500">Valoración</p></div>
+      </div>
+    </section>
+
+    <section class="px-6 mt-6 grid grid-cols-2 gap-3">
+      <div class="bg-white rounded-2xl p-4 border border-slate-100">
+        <div class="w-9 h-9 rounded-xl bg-violet-100 text-violet-600 flex items-center justify-center mb-3">
+          <svg class="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+        </div>
+        <h3 class="text-sm font-semibold text-slate-900">Misión</h3>
+        <p class="text-xs text-slate-500 leading-relaxed mt-1">Hacer que lo importante sea simple y accesible para todos.</p>
+      </div>
+      <div class="bg-white rounded-2xl p-4 border border-slate-100">
+        <div class="w-9 h-9 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center mb-3">
+          <svg class="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+        </div>
+        <h3 class="text-sm font-semibold text-slate-900">Visión</h3>
+        <p class="text-xs text-slate-500 leading-relaxed mt-1">Una web donde el buen diseño sea la norma, no la excepción.</p>
+      </div>
+    </section>
+
+    <section class="px-6 mt-6">
+      <h3 class="text-sm font-semibold text-slate-900 mb-3">Valores</h3>
+      <div class="space-y-2.5">
+        <div class="bg-white rounded-xl p-3.5 border border-slate-100 flex items-start gap-3">
+          <span class="w-8 h-8 shrink-0 rounded-lg bg-rose-100 text-rose-600 flex items-center justify-center text-sm">1</span>
+          <div><p class="text-[13px] font-semibold text-slate-900">Simplicidad primero</p><p class="text-xs text-slate-500">Cortamos lo que no aporta.</p></div>
+        </div>
+        <div class="bg-white rounded-xl p-3.5 border border-slate-100 flex items-start gap-3">
+          <span class="w-8 h-8 shrink-0 rounded-lg bg-emerald-100 text-emerald-600 flex items-center justify-center text-sm">2</span>
+          <div><p class="text-[13px] font-semibold text-slate-900">Cercanía</p><p class="text-xs text-slate-500">El cliente siempre cerca del producto.</p></div>
+        </div>
+        <div class="bg-white rounded-xl p-3.5 border border-slate-100 flex items-start gap-3">
+          <span class="w-8 h-8 shrink-0 rounded-lg bg-sky-100 text-sky-600 flex items-center justify-center text-sm">3</span>
+          <div><p class="text-[13px] font-semibold text-slate-900">Personas primero</p><p class="text-xs text-slate-500">Diseñamos para personas reales.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="px-6 mt-6 pb-10">
+      <h3 class="text-sm font-semibold text-slate-900 mb-3">El equipo</h3>
+      <div class="bg-white rounded-2xl p-4 border border-slate-100 flex items-center gap-3">
+        <div class="flex -space-x-2.5">
+          <div class="w-10 h-10 rounded-full bg-gradient-to-br from-rose-400 to-orange-500 ring-2 ring-white"></div>
+          <div class="w-10 h-10 rounded-full bg-gradient-to-br from-violet-400 to-indigo-600 ring-2 ring-white"></div>
+          <div class="w-10 h-10 rounded-full bg-gradient-to-br from-emerald-400 to-teal-600 ring-2 ring-white"></div>
+          <div class="w-10 h-10 rounded-full bg-gradient-to-br from-sky-400 to-blue-600 ring-2 ring-white"></div>
+        </div>
+        <div>
+          <p class="text-sm font-semibold text-slate-900">Personas reales</p>
+          <p class="text-xs text-slate-500">Detrás de cada solución hay un equipo.</p>
+        </div>
+      </div>
+    </section>
+  </template>
+
+  <!-- Contacto -->
+  <template id="content-contact">
+    <section class="bg-gradient-to-br from-emerald-500 via-teal-600 to-cyan-700 px-6 pt-12 pb-10 text-white">
+      <div class="w-14 h-14 rounded-2xl bg-white/15 backdrop-blur flex items-center justify-center mb-5">
+        <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+      </div>
+      <h2 class="text-3xl font-bold tracking-tight">Contacto</h2>
+      <p class="mt-3 text-sm text-emerald-100 leading-relaxed max-w-[280px]">
+        Estamos a un mensaje de distancia. Elegí el canal que prefieras.
+      </p>
+    </section>
+
+    <section class="px-6 -mt-6 space-y-3">
+      <a href="https://wa.me/5491100000000" target="_blank" rel="noopener"
+         class="flex items-center gap-3 bg-[#25D366] text-white rounded-2xl p-4 shadow-lg shadow-emerald-200/60 active:scale-[0.98] transition">
+        <svg class="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.52.149-.174.198-.298.297-.497.1-.198.05-.371-.025-.52-.074-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z"/></svg>
+        <div>
+          <p class="text-[15px] font-semibold leading-tight">WhatsApp</p>
+          <p class="text-xs text-white/85 leading-tight">Respuesta rápida</p>
+        </div>
+        <span class="ml-auto text-2xl font-light">›</span>
+      </a>
+
+      <div class="bg-white rounded-2xl p-4 border border-slate-100 flex items-start gap-3">
+        <div class="w-10 h-10 shrink-0 rounded-xl bg-teal-100 text-teal-600 flex items-center justify-center">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+        </div>
+        <div>
+          <p class="text-[13px] font-semibold text-slate-900">Teléfono</p>
+          <p class="text-xs text-slate-500 mt-0.5">+54 9 11 0000-0000</p>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl p-4 border border-slate-100 flex items-start gap-3">
+        <div class="w-10 h-10 shrink-0 rounded-xl bg-cyan-100 text-cyan-600 flex items-center justify-center">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+        </div>
+        <div>
+          <p class="text-[13px] font-semibold text-slate-900">Email</p>
+          <p class="text-xs text-slate-500 mt-0.5">hola@nova.app</p>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl p-4 border border-slate-100 flex items-start gap-3">
+        <div class="w-10 h-10 shrink-0 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+        </div>
+        <div>
+          <p class="text-[13px] font-semibold text-slate-900">Dirección</p>
+          <p class="text-xs text-slate-500 mt-0.5">Av. Siempre Viva 742, Buenos Aires</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="px-6 mt-6 pb-10">
+      <h3 class="text-sm font-semibold text-slate-900 mb-3">Horarios</h3>
+      <div class="bg-white rounded-2xl border border-slate-100 divide-y divide-slate-100">
+        <div class="flex items-center justify-between px-4 py-3"><span class="text-xs text-slate-500">Lunes a Viernes</span><span class="text-[13px] font-semibold text-slate-900">9:00 – 18:00</span></div>
+        <div class="flex items-center justify-between px-4 py-3"><span class="text-xs text-slate-500">Sábados</span><span class="text-[13px] font-semibold text-slate-900">10:00 – 13:00</span></div>
+        <div class="flex items-center justify-between px-4 py-3"><span class="text-xs text-slate-500">Domingos</span><span class="text-[13px] font-semibold text-slate-900">Cerrado</span></div>
+      </div>
+    </section>
+  </template>
+
+  <!-- Servicios -->
+  <template id="content-services">
+    <section class="bg-gradient-to-br from-amber-500 via-orange-600 to-rose-600 px-6 pt-12 pb-10 text-white">
+      <div class="w-14 h-14 rounded-2xl bg-white/15 backdrop-blur flex items-center justify-center mb-5">
+        <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+      </div>
+      <h2 class="text-3xl font-bold tracking-tight">Servicios</h2>
+      <p class="mt-3 text-sm text-amber-100 leading-relaxed max-w-[280px]">
+        Soluciones claras, con precio claro. Sin sorpresas.
+      </p>
+    </section>
+
+    <section class="px-6 -mt-6 space-y-3">
+      <div class="bg-white rounded-2xl p-4 border border-slate-100 flex items-start gap-3">
+        <div class="w-10 h-10 shrink-0 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 8v8M8 12h8"/></svg>
+        </div>
+        <div class="flex-1">
+          <div class="flex items-center justify-between">
+            <p class="text-[13px] font-semibold text-slate-900">Plan Básico</p>
+            <p class="text-sm font-bold text-orange-600">$15</p>
+          </div>
+          <p class="text-xs text-slate-500 mt-1">Lo esencial para arrancar. Ideal para negocios chicos.</p>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl p-4 border border-slate-100 flex items-start gap-3">
+        <div class="w-10 h-10 shrink-0 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+        </div>
+        <div class="flex-1">
+          <div class="flex items-center justify-between">
+            <p class="text-[13px] font-semibold text-slate-900">Plan Pro</p>
+            <p class="text-sm font-bold text-amber-600">$35</p>
+          </div>
+          <p class="text-xs text-slate-500 mt-1">Más alcance y soporte prioritario para crecer.</p>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl p-4 border border-slate-100 flex items-start gap-3">
+        <div class="w-10 h-10 shrink-0 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+        </div>
+        <div class="flex-1">
+          <div class="flex items-center justify-between">
+            <p class="text-[13px] font-semibold text-slate-900">Plan Empresa</p>
+            <p class="text-sm font-bold text-rose-600">A medida</p>
+          </div>
+          <p class="text-xs text-slate-500 mt-1">Soluciones personalizadas para tu organización.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="px-6 mt-6 pb-10">
+      <div class="rounded-2xl bg-gradient-to-br from-amber-500 to-rose-600 p-4 text-white text-center">
+        <p class="text-sm font-semibold">¿No sabés cuál elegir?</p>
+        <p class="text-xs text-white/85 mt-1">Te asesoramos sin costo — escribinos por WhatsApp.</p>
+      </div>
+    </section>
+  </template>
+
+  <!-- Ajustes -->
+  <template id="content-settings">
+    <section class="bg-gradient-to-br from-slate-700 via-slate-800 to-slate-900 px-6 pt-12 pb-10 text-white">
+      <div class="w-14 h-14 rounded-2xl bg-white/15 backdrop-blur flex items-center justify-center mb-5">
+        <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+      </div>
+      <h2 class="text-3xl font-bold tracking-tight">Ajustes</h2>
+      <p class="mt-3 text-sm text-slate-300 leading-relaxed max-w-[280px]">
+        Personalizá tu experiencia. Los cambios se guardan solos.
+      </p>
+    </section>
+
+    <section class="px-6 -mt-6">
+      <div class="bg-white rounded-2xl shadow-lg shadow-slate-200/80 p-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <p class="text-[13px] font-semibold text-slate-900">Fondo de pantalla</p>
+            <p class="text-xs text-slate-500 mt-0.5">Elegí el estilo del home y el escritorio</p>
+          </div>
+        </div>
+
+        <div id="wallpaperPicker" class="mt-4 grid grid-cols-4 gap-3"></div>
+      </div>
+    </section>
+
+    <section class="px-6 mt-6 pb-10">
+      <div class="rounded-2xl bg-slate-100 p-4 text-center">
+        <p class="text-xs text-slate-500">Los cambios se guardan en este dispositivo.</p>
+      </div>
+    </section>
+  </template>
+
+  <!-- Login / Registro (solo si capabilities.auth = true) -->
+  <template id="content-login">
+    <div class="flex-1 flex md:items-center bg-gradient-to-b from-indigo-500 via-violet-600 to-fuchsia-700 app-scroll overflow-y-auto">
+      <div class="w-full max-w-[420px] mx-auto">
+        <div class="md:bg-white md:rounded-3xl md:shadow-2xl md:my-8 md:overflow-hidden">
+          <!-- Brand -->
+          <div class="px-6 pt-10 pb-8 text-center md:bg-gradient-to-b from-indigo-500 via-violet-600 to-fuchsia-700">
+            <div id="loginLogo" class="mx-auto w-16 h-16 rounded-[22px] bg-white/15 backdrop-blur flex items-center justify-center text-white shadow-lg shadow-black/20"></div>
+            <h2 class="mt-4 text-2xl font-bold text-white">Bienvenido</h2>
+            <p id="loginSubtitle" class="mt-1 text-sm text-white/85"></p>
+          </div>
+
+          <!-- Form card -->
+          <div class="bg-white md:bg-transparent rounded-t-3xl md:rounded-none px-6 pt-8 pb-10 md:px-8 md:pt-8">
+        <!-- Tabs -->
+        <div class="flex bg-slate-100 rounded-full p-1 mb-6">
+          <button data-tab="login" class="tab-btn flex-1 py-2 rounded-full text-sm font-semibold transition bg-white shadow text-indigo-600">Ingresar</button>
+          <button data-tab="register" class="tab-btn flex-1 py-2 rounded-full text-sm font-semibold transition text-slate-500">Registrarse</button>
+        </div>
+
+        <!-- Login form -->
+        <form id="loginForm" class="space-y-4">
+          <div>
+            <label class="text-xs font-semibold text-slate-500">Email</label>
+            <input id="loginEmail" type="email" required placeholder="tu@email.com"
+              class="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-200 transition" />
+          </div>
+          <div>
+            <label class="text-xs font-semibold text-slate-500">Contraseña</label>
+            <input id="loginPassword" type="password" required placeholder="••••••••"
+              class="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-200 transition" />
+          </div>
+          <p id="loginError" class="hidden text-xs text-rose-600"></p>
+          <label class="flex items-center gap-2 text-sm text-slate-600 select-none">
+            <input id="rememberMe" type="checkbox" class="w-4 h-4 rounded accent-indigo-600" />
+            Recordarme
+          </label>
+          <button type="submit"
+            class="w-full rounded-xl bg-indigo-600 py-3 text-sm font-semibold text-white hover:bg-indigo-700 active:scale-[0.98] transition shadow-lg shadow-indigo-300/50">
+            Ingresar
+          </button>
+        </form>
+
+        <!-- Register form -->
+        <form id="registerForm" class="space-y-4 hidden">
+          <div>
+            <label class="text-xs font-semibold text-slate-500">Nombre</label>
+            <input id="regName" type="text" required placeholder="Tu nombre"
+              class="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-200 transition" />
+          </div>
+          <div>
+            <label class="text-xs font-semibold text-slate-500">Email</label>
+            <input id="regEmail" type="email" required placeholder="tu@email.com"
+              class="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-200 transition" />
+          </div>
+          <div>
+            <label class="text-xs font-semibold text-slate-500">Contraseña</label>
+            <input id="regPassword" type="password" required minlength="6" placeholder="Mínimo 6 caracteres"
+              class="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-200 transition" />
+          </div>
+          <p id="regError" class="hidden text-xs text-rose-600"></p>
+          <button type="submit"
+            class="w-full rounded-xl bg-emerald-600 py-3 text-sm font-semibold text-white hover:bg-emerald-700 active:scale-[0.98] transition shadow-lg shadow-emerald-300/50">
+            Crear cuenta
+          </button>
+        </form>
+
+        <p class="mt-6 text-center text-[11px] text-slate-400">Demo local — los datos no salen de tu dispositivo.</p>
+        </div>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <!-- Cuenta (perfil + logout, solo si capabilities.auth = true) -->
+  <template id="content-account">
+    <section class="bg-gradient-to-br from-indigo-500 via-violet-600 to-fuchsia-700 px-6 pt-12 pb-10 text-white">
+      <div class="w-14 h-14 rounded-2xl bg-white/15 backdrop-blur flex items-center justify-center mb-5">
+        <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+      </div>
+      <h2 class="text-3xl font-bold tracking-tight">Cuenta</h2>
+      <p class="mt-3 text-sm text-indigo-100 leading-relaxed">Tu perfil y sesión.</p>
+    </section>
+
+    <!-- Logged out: guest panel + login/register button -->
+    <section id="accountGuest" class="px-6 -mt-6">
+      <div class="bg-white rounded-2xl shadow-lg shadow-slate-200/80 p-6 text-center">
+        <div class="mx-auto w-16 h-16 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
+          <svg class="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        </div>
+        <p class="mt-4 text-base font-semibold text-slate-900">Visitando como invitado</p>
+        <p class="mt-1 text-sm text-slate-500">Iniciá sesión para personalizar tu experiencia.</p>
+        <button id="loginBtn"
+          class="mt-5 w-full rounded-xl bg-indigo-600 py-3 text-sm font-semibold text-white hover:bg-indigo-700 active:scale-[0.98] transition shadow-lg shadow-indigo-300/50">
+          Iniciar sesión / Crear cuenta
+        </button>
+      </div>
+    </section>
+
+    <!-- Logged in: profile + logout -->
+    <section id="accountProfile" class="px-6 -mt-6 hidden">
+      <div class="bg-white rounded-2xl shadow-lg shadow-slate-200/80 p-5">
+        <div class="flex items-center gap-4">
+          <div id="accountAvatar" class="w-14 h-14 rounded-full bg-gradient-to-br from-indigo-400 to-fuchsia-500 flex items-center justify-center text-xl font-bold text-white">U</div>
+          <div>
+            <p id="accountName" class="text-lg font-semibold text-slate-900">Usuario</p>
+            <p id="accountEmail" class="text-sm text-slate-500"></p>
+          </div>
+        </div>
+      </div>
+      <div class="mt-6">
+        <button id="logoutBtn"
+          class="w-full flex items-center justify-center gap-2 rounded-2xl bg-rose-50 text-rose-600 py-3.5 text-sm font-semibold hover:bg-rose-100 active:scale-[0.98] transition">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/></svg>
+          Cerrar sesión
+        </button>
+      </div>
+    </section>
+
+    <p class="px-6 pb-10 pt-4 text-center text-[11px] text-slate-400">La demo guarda la sesión solo en este dispositivo.</p>
+  </template>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

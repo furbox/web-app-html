@@ -1,0 +1,8 @@
+# Local agent tooling (not part of the app)
+.atl/
+.agents/
+skills-lock.json
+
+# OS junk
+Thumbs.db
+.DS_Store
