@@ -4,15 +4,16 @@
 // This file IS the product contract. To ship a new client:
 // duplicate this file, edit brand/capabilities/apps, done.
 //
-//   capabilities.auth       true  -> login flow (not built yet)
+//   capabilities.auth       true  -> login + account apps (built: optional,
+//                            demo-grade, salted-hashed passwords in localStorage)
 //   capabilities.dataSource 'api' -> dynamic content (not built yet)
 //   apps                    list of app ids enabled for this client,
 //                            order matters (home grid + dock order).
 //                            Available ids live in the APPS catalog
-//                            in app.js.
+//                            in js/catalog.js.
 // ============================================================
 
-const APP_CONFIG = {
+export const APP_CONFIG = {
   brand: {
     name: 'Nova',
     tagline: 'Apps para tu negocio',

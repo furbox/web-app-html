@@ -4,7 +4,7 @@ Launcher white-label tipo "teléfono": apps que se abren a pantalla completa, co
 
 ## Cómo probarlo
 
-Abrí `index.html` en el navegador, o servilo por HTTP:
+Servilo por HTTP (requerido: los ES modules no cargan con `file://`):
 
 ```
 python -m http.server 3000
@@ -13,7 +13,15 @@ python -m http.server 3000
 ## Estructura
 
 - `index.html` — shell del launcher (home móvil, escritorio con dock, templates de apps)
-- `app.js` — catálogo de apps, window manager, carpetas/grupos, reorden drag & drop, wallpaper, auth simulado
+- `js/main.js` — bootstrap: wiring de marca, Escape global, imports de efectos
+- `js/catalog.js` — catálogo `APPS` + `isAppEnabled`
+- `js/windows.js` — window manager (ventanas, stack, registro de init hooks)
+- `js/launcher.js` — grilla/dock, orden persistente, drag & drop
+- `js/folders.js` — carpetas/grupos (overlay + panel hover del dock)
+- `js/wallpaper.js` — fondos de pantalla + picker de Ajustes
+- `js/auth.js` — auth simulado (salted hash), forms de login/registro, Cuenta
+- `js/clock.js` — reloj auto-alineado al minuto
+- `js/utils.js` — helpers (escapeHtml, iconHtml, storage JSON)
 - `config.js` — contrato por cliente (marca, logo, apps, fondos, capabilities)
 - `MEJORAS.md` — roadmap y decisiones de arquitectura
 

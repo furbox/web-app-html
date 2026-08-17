@@ -115,7 +115,7 @@ Tu launcher (HTML/JS/Tailwind)
 
 ## 5. Referencia rápida: cómo agregar una app hoy
 
-1. Entrada en el catálogo `APPS` en `app.js` (nombre, subtítulo, gradiente, svg, template).
+1. Entrada en el catálogo `APPS` en `js/catalog.js` (nombre, subtítulo, gradiente, svg, template).
 2. `<template id="content-<clave>">` en `index.html` con el cuerpo de la ventana.
 3. Agregar la clave a `apps` en `config.js`.
 

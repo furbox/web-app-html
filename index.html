@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Nova — Launcher</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
   <style>
     * { -webkit-tap-highlight-color: transparent; }
@@ -155,7 +156,7 @@
       <p id="homeTagline" class="home-text home-text-muted mt-1 text-sm"></p>
     </div>
 
-    <!-- App grid (icons injected by app.js from APP_CONFIG) -->
+    <!-- App grid (icons injected by js/launcher.js from APP_CONFIG) -->
     <div id="appGrid" class="relative mt-10 px-6 grid grid-cols-4 gap-x-3 gap-y-7"></div>
 
     <!-- Home indicator -->
@@ -180,13 +181,13 @@
       <span id="desktopClock" class="ml-auto text-white/80"></span>
     </div>
 
-    <!-- Dock (icons injected by app.js from APP_CONFIG) -->
+    <!-- Dock (icons injected by js/launcher.js from APP_CONFIG) -->
     <div id="dock" class="absolute bottom-5 left-1/2 -translate-x-1/2 flex items-end gap-3.5 bg-white/10 backdrop-blur-xl rounded-2xl px-5 py-3.5 shadow-2xl border border-white/10"></div>
   </div>
 
   <!-- ===================== APP CONTENT TEMPLATES ===================== -->
   <!-- Each app window body lives in a <template id="content-<key>">.
-       The APPS catalog in app.js maps keys to these templates. -->
+        The APPS catalog in js/catalog.js maps keys to these templates. -->
 
   <!-- Información -->
   <template id="content-about">
@@ -542,7 +543,6 @@
     <p class="px-6 pb-10 pt-4 text-center text-[11px] text-slate-400">La demo guarda la sesión solo en este dispositivo.</p>
   </template>
 
-  <script src="config.js"></script>
-  <script src="app.js"></script>
+  <script type="module" src="js/main.js"></script>
 </body>
 </html>
